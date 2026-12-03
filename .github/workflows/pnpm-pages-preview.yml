@@ -1,0 +1,138 @@
+# Builds the site for a pull request and publishes it to gh-pages under `pr-preview/pr-<n>/`, marked
+# noindex, then comments the URL on the PR. The preview is removed when the PR closes. Lifted from
+# repobuddy/visual-testing's pr-preview.yml. See "Pages with PR previews" in the README for the caller.
+#
+# The build gets the preview's base path in the environment variable named by `base-env`, with a
+# leading and a trailing slash, such as `/my-repo/pr-preview/pr-12/`, and PAGES_PREVIEW=true.
+name: pnpm-pages-preview
+on:
+  workflow_call:
+    inputs:
+      publish-dir:
+        description: The directory the build writes the site to, such as `apps/web/dist`.
+        type: string
+        required: true
+      build-command:
+        description: The command that builds the site.
+        type: string
+        required: false
+        default: pnpm build
+      install-command:
+        type: string
+        required: false
+        default: pnpm install --frozen-lockfile
+      node-version:
+        type: string
+        required: false
+        default: lts/*
+      base-env:
+        description: The environment variable the build reads its base path from.
+        type: string
+        required: false
+        default: SITE_BASE
+      base-path:
+        description: >-
+          The main site's base path, with a leading and a trailing slash. Defaults to `/<repo>/`, or `/` for
+          the `<owner>.github.io` repo. Set it for a custom domain.
+        type: string
+        required: false
+        default: ''
+      umbrella-dir:
+        description: The folder of gh-pages that holds the previews.
+        type: string
+        required: false
+        default: pr-preview
+
+permissions: {}
+
+jobs:
+  preview:
+    # Same-repo PRs only: a fork PR's token cannot push to gh-pages, and Dependabot's pull_request token is
+    # read-only. They skip, and the run stays green.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    # Per PR, so the preview and its comment cannot get out of sync. Previews and the main deploy write
+    # different folders of gh-pages; a push that loses the race is rebased and retried.
+    concurrency: pages-preview-${{ github.event.pull_request.number }}
+    permissions:
+      # Pushes the preview to gh-pages.
+      contents: write
+      # Posts and updates the preview comment.
+      pull-requests: write
+    steps:
+      - id: base
+        env:
+          BASE_PATH: ${{ inputs.base-path }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          UMBRELLA: ${{ inputs.umbrella-dir }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          owner=$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')
+          name=${REPO#*/}
+          if [ -n "$BASE_PATH" ]; then
+            base=$BASE_PATH
+          elif [ "$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')" = "$owner.github.io" ]; then
+            base=/
+          else
+            base="/$name/"
+          fi
+          case "$base" in /*/|/) ;; *) echo "::error::base-path '$base' must start and end with /"; exit 1 ;; esac
+          echo "preview=${base}${UMBRELLA}/pr-${PR}/" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event.action != 'closed'
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: github.event.action != 'closed'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: github.event.action != 'closed'
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: pnpm
+      # The preview is removed on close, so skip the build then.
+      - if: github.event.action != 'closed'
+        run: ${{ inputs.install-command }}
+      - if: github.event.action != 'closed'
+        env:
+          BASE_ENV: ${{ inputs.base-env }}
+          PREVIEW_BASE: ${{ steps.base.outputs.preview }}
+          BUILD: ${{ inputs.build-command }}
+        run: |
+          export "$BASE_ENV=$PREVIEW_BASE" PAGES_PREVIEW=true
+          echo "$BASE_ENV=$PREVIEW_BASE"
+          bash -ec "$BUILD"
+      - name: Check the site was built
+        if: github.event.action != 'closed'
+        env:
+          DIR: ${{ inputs.publish-dir }}
+        run: |
+          if [ ! -f "$DIR/index.html" ]; then
+            echo "::error::'$DIR/index.html' does not exist after the build; refusing to publish."
+            exit 1
+          fi
+          echo "$(find "$DIR" -type f | wc -l) files in $DIR"
+      - name: Mark the preview noindex
+        # robots.txt cannot do this: for a project site crawlers read only the domain's /robots.txt.
+        if: github.event.action != 'closed'
+        env:
+          DIR: ${{ inputs.publish-dir }}
+        run: |
+          count=0
+          while IFS= read -r -d '' file; do
+            if ! grep -qiE '<meta[^>]+name="?robots"?' "$file"; then
+              sed -i -E '0,/<head( [^>]*)?>/s##<head\1><meta name="robots" content="noindex">#' "$file"
+              count=$((count + 1))
+            fi
+          done < <(find "$DIR" -type f -name '*.html' -print0)
+          echo "Added noindex to $count pages."
+      # https://github.com/rossjrw/pr-preview-action/tree/v1.8.2#readme
+      - uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976 # v1.8.2
+        with:
+          # Set explicitly: `auto` does nothing on `reopened`, so a reopened PR would keep no preview.
+          action: ${{ github.event.action == 'closed' && 'remove' || 'deploy' }}
+          source-dir: ${{ inputs.publish-dir }}
+          preview-branch: gh-pages
+          umbrella-dir: ${{ inputs.umbrella-dir }}
+          # The default embeds each preview URL in an image link to a third-party QR service.
+          qr-code: 'false'

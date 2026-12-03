@@ -1,0 +1,82 @@
+# Publishes a pnpm-built site to the root of the gh-pages branch, keeping the PR previews that
+# pnpm-pages-preview.yml puts under `pr-preview/`. Lifted from repobuddy/visual-testing's deploy-pages.yml.
+# See "Pages with PR previews" in the README for the caller and the one-time switch of the Pages source.
+name: pnpm-pages-deploy
+on:
+  workflow_call:
+    inputs:
+      publish-dir:
+        description: The directory the build writes the site to, such as `apps/web/dist`.
+        type: string
+        required: true
+      build-command:
+        description: The command that builds the site.
+        type: string
+        required: false
+        default: pnpm build
+      install-command:
+        type: string
+        required: false
+        default: pnpm install --frozen-lockfile
+      node-version:
+        type: string
+        required: false
+        default: lts/*
+      umbrella-dir:
+        description: The folder of gh-pages that holds the previews. The deploy keeps it.
+        type: string
+        required: false
+        default: pr-preview
+
+permissions: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # One deploy at a time. A newer push waits instead of cancelling a deploy half-way through a push to
+    # gh-pages. Previews write other folders of the branch; a push that loses the race is rebased and retried.
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    permissions:
+      # Pushes to the gh-pages branch.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: pnpm
+      - run: ${{ inputs.install-command }}
+      - run: ${{ inputs.build-command }}
+        env:
+          PAGES_PREVIEW: 'false'
+      - name: Check the site was built
+        # An empty or missing publish-dir would otherwise publish an empty site and still go green.
+        env:
+          DIR: ${{ inputs.publish-dir }}
+        run: |
+          if [ ! -f "$DIR/index.html" ]; then
+            echo "::error::'$DIR/index.html' does not exist after the build; refusing to publish."
+            exit 1
+          fi
+          echo "$(find "$DIR" -type f | wc -l) files in $DIR"
+      - name: Disable Jekyll
+        # Without .nojekyll at the branch root, Pages runs Jekyll, which drops folders that start with `_`,
+        # such as Astro's `_astro/`. The deploy action keeps an existing one but does not create it.
+        run: touch "${{ inputs.publish-dir }}/.nojekyll"
+      # https://github.com/JamesIves/github-pages-deploy-action/tree/v4.9.0#configuration
+      # - clean-exclude keeps the previews while the root is cleaned. CNAME and .nojekyll are kept by default.
+      # - force: false rebases onto previews pushed meanwhile instead of force-pushing over them.
+      - uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4.9.0
+        with:
+          branch: gh-pages
+          folder: ${{ inputs.publish-dir }}
+          clean: true
+          clean-exclude: |
+            ${{ inputs.umbrella-dir }}/
+          force: false
+          attempt-limit: 5
