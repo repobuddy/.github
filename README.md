@@ -510,74 +510,99 @@ Known limits:
 
 ## Pages with PR previews
 
-[`pnpm-pages.yml`](.github/workflows/pnpm-pages.yml) publishes a pnpm-built
-site to GitHub Pages from the `gh-pages` branch. The main site goes to the
-root of the branch. Each pull request gets a preview in `pr-preview/pr-<n>/`,
-a comment on the PR with its URL, and `<meta name="robots" content="noindex">`
-in every page. The preview is removed when the PR closes.
+Two workflows publish a pnpm-built site to GitHub Pages from the `gh-pages`
+branch. They are lifted from
+[repobuddy/visual-testing](https://github.com/repobuddy/visual-testing), which
+runs this setup.
 
-It is a sibling of `pnpm-docs.yml`, not a change to it. `pnpm-docs.yml`
+- [`pnpm-pages-deploy.yml`](.github/workflows/pnpm-pages-deploy.yml) builds the
+  default branch and publishes it to the root of `gh-pages`. It keeps
+  `pr-preview/`, `CNAME` and `.nojekyll`, and adds `.nojekyll` so that Pages
+  serves folders whose names start with `_`.
+- [`pnpm-pages-preview.yml`](.github/workflows/pnpm-pages-preview.yml) builds a
+  pull request and publishes it to `pr-preview/pr-<n>/`, with
+  `<meta name="robots" content="noindex">` in every page, and comments the URL
+  on the PR. It removes the preview when the PR closes.
+
+They are siblings of `pnpm-docs.yml`, not a change to it. `pnpm-docs.yml`
 replaces the whole branch on each publish, which would delete the previews, and
 it has callers that expect that.
 
 ### Caller
 
 ```yaml
-# .github/workflows/pages.yml
-name: pages
+# .github/workflows/deploy-pages.yml
+name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
-  pull_request:
-    types: [opened, reopened, synchronize, closed]
   workflow_dispatch: {}
 
 permissions: {}
 
 jobs:
-  pages:
-    uses: repobuddy/.github/.github/workflows/pnpm-pages.yml@v2
+  deploy:
+    uses: repobuddy/.github/.github/workflows/pnpm-pages-deploy.yml@v2
+    permissions:
+      contents: write # push to gh-pages
+    with:
+      publish-dir: apps/web/dist
+      build-command: pnpm --filter web build
+```
+
+```yaml
+# .github/workflows/pr-preview.yml
+name: PR preview
+on:
+  pull_request:
+    # `closed` must be listed, or previews are never removed.
+    types: [opened, reopened, synchronize, closed]
+
+permissions: {}
+
+jobs:
+  preview:
+    uses: repobuddy/.github/.github/workflows/pnpm-pages-preview.yml@v2
     permissions:
       contents: write # push to gh-pages
       pull-requests: write # the preview comment
     with:
       publish-dir: apps/web/dist
-      # build-command: pnpm --filter web build
-      # pages-url: https://docs.example.com
+      build-command: pnpm --filter web build
+      # base-env: SITE_BASE
 ```
 
 Use `pull_request`, never `pull_request_target`: the build runs the PR's
 code. A PR from a fork, or one Dependabot triggered, gets no preview, because
-its token cannot push; the jobs skip and the run stays green.
+its token cannot push; the job skips and the run stays green.
 
-Inputs:
+The preview build gets its base path, such as `/<repo>/pr-preview/pr-12/`, in
+the variable named by `base-env`, and `PAGES_PREVIEW=true`. The main build
+gets neither base variable, so the site's own default applies. The site must
+read its base from that variable, and so must anything derived from it, such
+as Astro `redirects`, whose destinations Astro does not prefix, and links that
+content hard-codes with the main base.
+
+Inputs of both:
 
 | Input | Default | Effect |
 | --- | --- | --- |
 | `publish-dir` | required | The directory the build writes the site to. It must hold an `index.html`, or the run fails instead of publishing an empty site. |
 | `build-command` | `pnpm build` | Builds the site. |
 | `install-command` | `pnpm install --frozen-lockfile` | Installs dependencies. |
-| `node-version` | `'24'` | Node.js for the build. |
-| `pages-url` | `https://<owner>.github.io/<repo>` | The main site's URL. Set it for a custom domain. The `<owner>.github.io` repo defaults to `https://<owner>.github.io`. |
+| `node-version` | `lts/*` | Node.js for the build. |
+| `umbrella-dir` | `pr-preview` | The folder of `gh-pages` that holds the previews. |
 
-The build gets these environment variables. Read the base path from
-`PAGES_BASE`; a site that hard-codes its base serves previews whose links lead
-to the main site.
+Inputs of `pnpm-pages-preview.yml` only:
 
-| Variable | Main build | Preview build of PR 12 |
+| Input | Default | Effect |
 | --- | --- | --- |
-| `PAGES_BASE` | `/<repo>` | `/<repo>/pr-preview/pr-12` |
-| `PAGES_URL` | `https://<owner>.github.io/<repo>` | `https://<owner>.github.io/<repo>/pr-preview/pr-12` |
-| `PAGES_PREVIEW` | `false` | `true` |
+| `base-env` | `SITE_BASE` | The variable the build reads its base path from. |
+| `base-path` | `/<repo>/` | The main site's base path. `/` for the `<owner>.github.io` repo. Set it for a custom domain. |
 
-`PAGES_BASE` has no trailing slash, and is `/` for a site at the domain root.
-Anything derived from the base must use it too, such as Astro `redirects`,
-whose destinations Astro does not prefix.
-
-The main deploy keeps `pr-preview/` and `CNAME`, and adds `.nojekyll` so that
-Pages serves folders whose names start with `_`. The main deploy and the
-previews push to the same branch; a push that loses the race is rebased and
-retried.
+The main deploy and the previews push to the same branch. Each push that loses
+the race is rebased and retried, so the two workflows need no shared
+concurrency group.
 
 ### Switching the Pages source
 
@@ -585,13 +610,12 @@ The previews are served only when Pages serves the `gh-pages` branch. A repo
 that deploys through the Pages artifact flow ("GitHub Actions" source) switches
 once, in this order, so the site never goes down:
 
-1. Merge the caller. The first push to `main` fills `gh-pages`. Check that the
+1. Merge the callers. The first push to `main` fills `gh-pages`. Check that the
    branch has `index.html` and `.nojekyll` at its root.
 2. In Settings → Pages, set the source to "Deploy from a branch", branch
-   `gh-pages`, folder `/ (root)`. Pages builds the branch and switches over;
-   the old deployment serves until then.
-3. Delete the old Pages workflow, if the caller did not replace it, and the
-   `github-pages` environment if nothing else uses it.
+   `gh-pages`, folder `/ (root)`. The site the artifact flow deployed stays up
+   until the first branch build replaces it.
+3. Delete the `github-pages` environment if nothing else uses it.
 
 ## Minimum-release-age restore
 
