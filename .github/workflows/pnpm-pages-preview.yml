@@ -79,8 +79,8 @@ jobs:
           fi
           case "$base" in /*/|/) ;; *) echo "::error::base-path '$base' must start and end with /"; exit 1 ;; esac
           echo "preview=${base}${UMBRELLA}/pr-${PR}/" >> "$GITHUB_OUTPUT"
+      # Always check out: on `closed`, pr-preview-action still needs a git repository to remove the preview from gh-pages.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event.action != 'closed'
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
