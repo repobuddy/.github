@@ -510,8 +510,8 @@ Known limits:
 
 ## Pages with PR previews
 
-Two workflows publish a pnpm-built site to GitHub Pages from the `gh-pages`
-branch. They are lifted from
+Two workflows publish a site to GitHub Pages from the `gh-pages` branch. Each
+comes for pnpm and for Bun. They are lifted from
 [repobuddy/visual-testing](https://github.com/repobuddy/visual-testing), which
 runs this setup.
 
@@ -523,6 +523,10 @@ runs this setup.
   pull request and publishes it to `pr-preview/pr-<n>/`, with
   `<meta name="robots" content="noindex">` in every page, and comments the URL
   on the PR. It removes the preview when the PR closes.
+
+A Bun repo calls [`bun-pages-deploy.yml`](.github/workflows/bun-pages-deploy.yml)
+and [`bun-pages-preview.yml`](.github/workflows/bun-pages-preview.yml) instead.
+They take the same inputs and behave the same; see [Bun](#bun).
 
 They are siblings of `pnpm-docs.yml`, not a change to it. `pnpm-docs.yml`
 replaces the whole branch on each publish, which would delete the previews, and
@@ -579,6 +583,38 @@ its token cannot push; the job skips and the run stays green.
 The preview build gets its base path, such as `/<repo>/pr-preview/pr-12/`, in
 the variable named by `base-env`, and `PAGES_PREVIEW=true`. The main build
 gets neither base variable, so the site's own default applies.
+
+#### Bun
+
+The caller is the one above with the two file names changed. The build runs on
+Node.js as well, for a site generator such as Astro.
+
+```yaml
+jobs:
+  preview:
+    uses: repobuddy/.github/.github/workflows/bun-pages-preview.yml@v2
+    permissions:
+      contents: write # push to gh-pages
+      pull-requests: write # the preview comment
+    with:
+      publish-dir: apps/web/dist
+      build-command: bun run web build
+```
+
+The deploy caller uses `bun-pages-deploy.yml@v2` the same way. The inputs below
+are those of both pairs, with these differences:
+
+| Input | Bun default | Effect |
+| --- | --- | --- |
+| `build-command` | `bun run build` | Builds the site. |
+| `install-command` | `bun install --frozen-lockfile` | Installs dependencies. |
+| `bun-version` | empty | The Bun version. Empty reads the version the repo names, else the latest. |
+
+The steps after the toolchain set-up live in the
+[`pages-deploy`](.github/actions/pages-deploy/action.yml) and
+[`pages-preview`](.github/actions/pages-preview/action.yml) composite actions.
+Each workflow loads them from its own commit, so a caller runs the version it
+pinned.
 
 #### Links in a preview
 

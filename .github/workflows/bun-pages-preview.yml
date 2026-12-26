@@ -1,0 +1,108 @@
+# The Bun counterpart of pnpm-pages-preview.yml: builds the site for a pull request and publishes it to gh-pages
+# under `pr-preview/pr-<n>/`, removed when the PR closes. See "Pages with PR previews" in the README.
+#
+# The build gets the preview's base path in the environment variable named by `base-env`, with a leading and a
+# trailing slash, such as `/my-repo/pr-preview/pr-12/`, and PAGES_PREVIEW=true.
+name: bun-pages-preview
+on:
+  workflow_call:
+    inputs:
+      publish-dir:
+        description: The directory the build writes the site to, such as `apps/web/dist`.
+        type: string
+        required: true
+      build-command:
+        description: The command that builds the site.
+        type: string
+        required: false
+        default: bun run build
+      install-command:
+        type: string
+        required: false
+        default: bun install --frozen-lockfile
+      bun-version:
+        description: The Bun version. Empty reads the version the repository names, else the latest.
+        type: string
+        required: false
+        default: ''
+      node-version:
+        type: string
+        required: false
+        default: lts/*
+      base-env:
+        description: The environment variable the build reads its base path from.
+        type: string
+        required: false
+        default: SITE_BASE
+      base-path:
+        description: >-
+          The main site's base path, with a leading and a trailing slash. Defaults to `/<repo>/`, or `/` for
+          the `<owner>.github.io` repo. Set it for a custom domain.
+        type: string
+        required: false
+        default: ''
+      origin:
+        description: >-
+          The site's origin, such as `https://docs.example.com`. Defaults to the built `CNAME`, or
+          `https://<owner>.github.io`. Set it for a custom domain the build writes no `CNAME` for.
+        type: string
+        required: false
+        default: ''
+      umbrella-dir:
+        description: The folder of gh-pages that holds the previews.
+        type: string
+        required: false
+        default: pr-preview
+
+permissions: {}
+
+jobs:
+  preview:
+    # Same-repo PRs only: a fork PR's token cannot push to gh-pages, and Dependabot's pull_request token is
+    # read-only. They skip, and the run stays green.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    # Per PR, so the preview and its comment cannot get out of sync. Previews and the main deploy write
+    # different folders of gh-pages; a push that loses the race is rebased and retried.
+    concurrency: pages-preview-${{ github.event.pull_request.number }}
+    permissions:
+      # Pushes the preview to gh-pages.
+      contents: write
+      # Posts and updates the preview comment.
+      pull-requests: write
+    steps:
+      # Always check out: on `closed`, pr-preview-action still needs a git repository to remove the preview from gh-pages.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: github.event.action != 'closed'
+        with:
+          # Empty reads the version the repository names, else the latest.
+          bun-version: ${{ inputs.bun-version }}
+      # The site generator runs on Node, such as Astro, and so does the link fixer.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: github.event.action != 'closed'
+        with:
+          node-version: ${{ inputs.node-version }}
+          package-manager-cache: false
+      # The shared steps and scripts of this workflow's own commit, not of the caller's repository, so a caller
+      # runs the version it pinned. A local `uses:` path alone would resolve in the caller's repository.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .pages-tools
+          sparse-checkout: |
+            .github/actions
+            .github/scripts/pages-preview
+          persist-credentials: false
+      - uses: ./.pages-tools/.github/actions/pages-preview
+        with:
+          publish-dir: ${{ inputs.publish-dir }}
+          build-command: ${{ inputs.build-command }}
+          install-command: ${{ inputs.install-command }}
+          base-env: ${{ inputs.base-env }}
+          base-path: ${{ inputs.base-path }}
+          origin: ${{ inputs.origin }}
+          umbrella-dir: ${{ inputs.umbrella-dir }}
