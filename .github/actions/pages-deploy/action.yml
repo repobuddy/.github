@@ -1,0 +1,69 @@
+name: pages-deploy
+# The steps pnpm-pages-deploy.yml and bun-pages-deploy.yml share: everything after the toolchain is set up.
+# Load it from a checkout of the calling workflow's own commit at `.pages-tools`, so a caller runs the version
+# it pinned. It is not meant to be used on its own.
+description: Builds a site and publishes it to the root of gh-pages, keeping the PR previews.
+inputs:
+  publish-dir:
+    description: The directory the build writes the site to.
+    required: true
+  build-command:
+    required: true
+  install-command:
+    required: true
+  umbrella-dir:
+    required: true
+  publish:
+    description: '`false` runs every step but the push to gh-pages, for this repository''s own tests.'
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    # The build must not see the folder this action was loaded from, and a publish-dir of `.` must not publish
+    # it. The runner has read this file already, so the folder can move while the action runs.
+    - name: Move the workflow's tools out of the workspace
+      shell: bash
+      run: |
+        rm -rf "${RUNNER_TEMP:?}/pages-tools"
+        mv "$GITHUB_WORKSPACE/.pages-tools" "$RUNNER_TEMP/pages-tools"
+    - shell: bash
+      env:
+        INSTALL: ${{ inputs.install-command }}
+      run: bash -ec "$INSTALL"
+    - shell: bash
+      env:
+        BUILD: ${{ inputs.build-command }}
+        PAGES_PREVIEW: 'false'
+      run: bash -ec "$BUILD"
+    - name: Check the site was built
+      # An empty or missing publish-dir would otherwise publish an empty site and still go green.
+      shell: bash
+      env:
+        DIR: ${{ inputs.publish-dir }}
+      run: |
+        if [ ! -f "$DIR/index.html" ]; then
+          echo "::error::'$DIR/index.html' does not exist after the build; refusing to publish."
+          exit 1
+        fi
+        echo "$(find "$DIR" -type f | wc -l) files in $DIR"
+    - name: Disable Jekyll
+      # Without .nojekyll at the branch root, Pages runs Jekyll, which drops folders that start with `_`,
+      # such as Astro's `_astro/`. The deploy action keeps an existing one but does not create it.
+      shell: bash
+      env:
+        DIR: ${{ inputs.publish-dir }}
+      run: touch "$DIR/.nojekyll"
+    # https://github.com/JamesIves/github-pages-deploy-action/tree/v4.9.0#configuration
+    # - clean-exclude keeps the previews while the root is cleaned. CNAME and .nojekyll are kept by default.
+    # - force: false rebases onto previews pushed meanwhile instead of force-pushing over them.
+    - if: inputs.publish == 'true'
+      uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4.9.0
+      with:
+        branch: gh-pages
+        folder: ${{ inputs.publish-dir }}
+        clean: true
+        clean-exclude: |
+          ${{ inputs.umbrella-dir }}/
+        force: false
+        attempt-limit: 5

@@ -1,4 +1,4 @@
-// Keeps the links of a PR preview inside the preview. pnpm-pages-preview.yml runs it on the built site.
+// Keeps the links of a PR preview inside the preview. The pages-preview action runs it on the built site.
 //
 //   node preview-links.mjs <built-dir> <preview-base> <main-base> <origin>
 //   node preview-links.mjs apps/web/dist /repo/pr-preview/pr-7/ /repo/ https://owner.github.io

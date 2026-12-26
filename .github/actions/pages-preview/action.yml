@@ -1,0 +1,122 @@
+name: pages-preview
+# The steps pnpm-pages-preview.yml and bun-pages-preview.yml share: everything after the toolchain is set up.
+# Load it from a checkout of the calling workflow's own commit at `.pages-tools`, so a caller runs the version
+# it pinned. It is not meant to be used on its own.
+description: Builds a pull request's site and publishes it to gh-pages, or removes it when the PR closes.
+inputs:
+  publish-dir:
+    required: true
+  build-command:
+    required: true
+  install-command:
+    required: true
+  base-env:
+    required: true
+  base-path:
+    required: false
+  origin:
+    required: false
+  umbrella-dir:
+    required: true
+  publish:
+    description: '`false` runs every step but the push to gh-pages, for this repository''s own tests.'
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    # The build must not see the folder this action was loaded from, and a publish-dir of `.` must not publish
+    # it. The runner has read this file already, so the folder can move while the action runs.
+    - name: Move the workflow's tools out of the workspace
+      shell: bash
+      run: |
+        rm -rf "${RUNNER_TEMP:?}/pages-tools"
+        mv "$GITHUB_WORKSPACE/.pages-tools" "$RUNNER_TEMP/pages-tools"
+    - id: base
+      env:
+        BASE_PATH: ${{ inputs.base-path }}
+        REPO: ${{ github.repository }}
+        OWNER: ${{ github.repository_owner }}
+        UMBRELLA: ${{ inputs.umbrella-dir }}
+        PR: ${{ github.event.pull_request.number }}
+      shell: bash
+      run: |
+        owner=$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')
+        name=${REPO#*/}
+        if [ -n "$BASE_PATH" ]; then
+          base=$BASE_PATH
+        elif [ "$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')" = "$owner.github.io" ]; then
+          base=/
+        else
+          base="/$name/"
+        fi
+        case "$base" in /*/|/) ;; *) echo "::error::base-path '$base' must start and end with /"; exit 1 ;; esac
+        echo "preview=${base}${UMBRELLA}/pr-${PR}/" >> "$GITHUB_OUTPUT"
+        echo "main=$base" >> "$GITHUB_OUTPUT"
+        echo "owner-origin=https://${owner}.github.io" >> "$GITHUB_OUTPUT"
+    - if: github.event.action != 'closed'
+      shell: bash
+      env:
+        INSTALL: ${{ inputs.install-command }}
+      run: bash -ec "$INSTALL"
+    - if: github.event.action != 'closed'
+      shell: bash
+      env:
+        BASE_ENV: ${{ inputs.base-env }}
+        PREVIEW_BASE: ${{ steps.base.outputs.preview }}
+        BUILD: ${{ inputs.build-command }}
+      run: |
+        export "$BASE_ENV=$PREVIEW_BASE" PAGES_PREVIEW=true
+        echo "$BASE_ENV=$PREVIEW_BASE"
+        bash -ec "$BUILD"
+    - name: Check the site was built
+      if: github.event.action != 'closed'
+      env:
+        DIR: ${{ inputs.publish-dir }}
+      shell: bash
+      run: |
+        if [ ! -f "$DIR/index.html" ]; then
+          echo "::error::'$DIR/index.html' does not exist after the build; refusing to publish."
+          exit 1
+        fi
+        echo "$(find "$DIR" -type f | wc -l) files in $DIR"
+    - name: Keep the preview's links inside the preview
+      if: github.event.action != 'closed'
+      env:
+        DIR: ${{ inputs.publish-dir }}
+        PREVIEW_BASE: ${{ steps.base.outputs.preview }}
+        MAIN_BASE: ${{ steps.base.outputs.main }}
+        ORIGIN: ${{ inputs.origin }}
+        OWNER_ORIGIN: ${{ steps.base.outputs.owner-origin }}
+      shell: bash
+      run: |
+        origin=$ORIGIN
+        if [ -z "$origin" ] && [ -f "$DIR/CNAME" ]; then origin="https://$(tr -d '[:space:]' < "$DIR/CNAME")"; fi
+        node "$RUNNER_TEMP/pages-tools/.github/scripts/pages-preview/preview-links.mjs" \
+          "$DIR" "$PREVIEW_BASE" "$MAIN_BASE" "${origin:-$OWNER_ORIGIN}"
+    - name: Mark the preview noindex
+      # robots.txt cannot do this: for a project site crawlers read only the domain's /robots.txt.
+      if: github.event.action != 'closed'
+      env:
+        DIR: ${{ inputs.publish-dir }}
+      shell: bash
+      run: |
+        count=0
+        while IFS= read -r -d '' file; do
+          if ! grep -qiE '<meta[^>]+name="?robots"?' "$file"; then
+            sed -i -E '0,/<head( [^>]*)?>/s##<head\1><meta name="robots" content="noindex">#' "$file"
+            count=$((count + 1))
+          fi
+        done < <(find "$DIR" -type f -name '*.html' -print0)
+        echo "Added noindex to $count pages."
+    # https://github.com/rossjrw/pr-preview-action/tree/v1.8.2#readme
+    - if: inputs.publish == 'true'
+      uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976 # v1.8.2
+      with:
+        # Set explicitly: `auto` does nothing on `reopened`, so a reopened PR would keep no preview.
+        action: ${{ github.event.action == 'closed' && 'remove' || 'deploy' }}
+        source-dir: ${{ inputs.publish-dir }}
+        preview-branch: gh-pages
+        umbrella-dir: ${{ inputs.umbrella-dir }}
+        # The default embeds each preview URL in an image link to a third-party QR service.
+        qr-code: 'false'
