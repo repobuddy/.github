@@ -5,12 +5,14 @@ on:
     paths:
       - .github/scripts/**
       - .github/workflows/dep-changeset*.yml
+      - .github/workflows/pnpm-pages-preview.yml
       - .github/workflows/test-scripts.yml
   push:
     branches: [main]
     paths:
       - .github/scripts/**
       - .github/workflows/dep-changeset*.yml
+      - .github/workflows/pnpm-pages-preview.yml
 
 permissions:
   contents: read
@@ -43,3 +45,15 @@ jobs:
         with:
           node-version: lts/*
       - run: node --test .github/scripts/publish-gate.test.mjs
+
+  # No dependencies either.
+  pages-preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: node --test .github/scripts/pages-preview/preview-links.test.mjs

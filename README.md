@@ -578,10 +578,32 @@ its token cannot push; the job skips and the run stays green.
 
 The preview build gets its base path, such as `/<repo>/pr-preview/pr-12/`, in
 the variable named by `base-env`, and `PAGES_PREVIEW=true`. The main build
-gets neither base variable, so the site's own default applies. The site must
-read its base from that variable, and so must anything derived from it, such
-as Astro `redirects`, whose destinations Astro does not prefix, and links that
-content hard-codes with the main base.
+gets neither base variable, so the site's own default applies.
+
+#### Links in a preview
+
+A site generator applies the base to its own assets, but often not to links
+written in content, frontmatter or redirects. After the build,
+[`preview-links.mjs`](.github/scripts/pages-preview/preview-links.mjs) reads the
+built files and moves a root-relative or full URL of the main site into the
+preview, when the preview holds its target. It works on built output, so it
+does not depend on the generator. Relative links are never rewritten.
+
+The run then fails if a link, asset, redirect or search result still leads to
+the main site although the preview holds its target, such as one in a script.
+A link whose target the build does not hold (already broken, or another site on
+the same host) does not fail the run. The log lists it.
+
+#### What a site still does itself
+
+- Read its base from the `base-env` variable, such as
+  `base: process.env.SITE_BASE ?? '/<repo>'` in Astro.
+- Build the links that client-side JavaScript makes from that base. Scripts are
+  not rewritten. For a root site they are not checked either, since any `/x`
+  string would look like a link.
+- Let its own tests and link checkers follow the variable. A checker that runs
+  as part of the build sees the pages before the links are moved, so leave it
+  out of the preview's `build-command` or have it accept both bases.
 
 Inputs of both:
 
@@ -599,6 +621,7 @@ Inputs of `pnpm-pages-preview.yml` only:
 | --- | --- | --- |
 | `base-env` | `SITE_BASE` | The variable the build reads its base path from. |
 | `base-path` | `/<repo>/` | The main site's base path. `/` for the `<owner>.github.io` repo. Set it for a custom domain. |
+| `origin` | built `CNAME`, or `https://<owner>.github.io` | The site's origin, by which full URLs of the site itself are recognized. |
 
 The main deploy and the previews push to the same branch. Each push that loses
 the race is rebased and retried, so the two workflows need no shared

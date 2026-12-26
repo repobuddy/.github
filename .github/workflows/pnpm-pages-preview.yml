@@ -2,6 +2,9 @@
 # noindex, then comments the URL on the PR. The preview is removed when the PR closes. Lifted from
 # repobuddy/visual-testing's pr-preview.yml. See "Pages with PR previews" in the README for the caller.
 #
+# After the build, .github/scripts/pages-preview/preview-links.mjs moves the links the site generator left
+# pointing at the main site into the preview, and fails the run when one is left that it cannot move.
+#
 # The build gets the preview's base path in the environment variable named by `base-env`, with a
 # leading and a trailing slash, such as `/my-repo/pr-preview/pr-12/`, and PAGES_PREVIEW=true.
 name: pnpm-pages-preview
@@ -34,6 +37,13 @@ on:
         description: >-
           The main site's base path, with a leading and a trailing slash. Defaults to `/<repo>/`, or `/` for
           the `<owner>.github.io` repo. Set it for a custom domain.
+        type: string
+        required: false
+        default: ''
+      origin:
+        description: >-
+          The site's origin, such as `https://docs.example.com`. Defaults to the built `CNAME`, or
+          `https://<owner>.github.io`. Set it for a custom domain the build writes no `CNAME` for.
         type: string
         required: false
         default: ''
@@ -79,6 +89,8 @@ jobs:
           fi
           case "$base" in /*/|/) ;; *) echo "::error::base-path '$base' must start and end with /"; exit 1 ;; esac
           echo "preview=${base}${UMBRELLA}/pr-${PR}/" >> "$GITHUB_OUTPUT"
+          echo "main=$base" >> "$GITHUB_OUTPUT"
+          echo "owner-origin=https://${owner}.github.io" >> "$GITHUB_OUTPUT"
       # Always check out: on `closed`, pr-preview-action still needs a git repository to remove the preview from gh-pages.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,6 +124,29 @@ jobs:
             exit 1
           fi
           echo "$(find "$DIR" -type f | wc -l) files in $DIR"
+      # The scripts of this workflow's own commit, not of the caller's repository. Checked out after the build, so
+      # the build does not see them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event.action != 'closed'
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .pages-preview-tools
+          sparse-checkout: .github/scripts/pages-preview
+          persist-credentials: false
+      - name: Keep the preview's links inside the preview
+        if: github.event.action != 'closed'
+        env:
+          DIR: ${{ inputs.publish-dir }}
+          PREVIEW_BASE: ${{ steps.base.outputs.preview }}
+          MAIN_BASE: ${{ steps.base.outputs.main }}
+          ORIGIN: ${{ inputs.origin }}
+          OWNER_ORIGIN: ${{ steps.base.outputs.owner-origin }}
+        run: |
+          origin=$ORIGIN
+          if [ -z "$origin" ] && [ -f "$DIR/CNAME" ]; then origin="https://$(tr -d '[:space:]' < "$DIR/CNAME")"; fi
+          node .pages-preview-tools/.github/scripts/pages-preview/preview-links.mjs \
+            "$DIR" "$PREVIEW_BASE" "$MAIN_BASE" "${origin:-$OWNER_ORIGIN}"
       - name: Mark the preview noindex
         # robots.txt cannot do this: for a project site crawlers read only the domain's /robots.txt.
         if: github.event.action != 'closed'
