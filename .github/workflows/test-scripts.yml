@@ -5,14 +5,16 @@ on:
     paths:
       - .github/scripts/**
       - .github/workflows/dep-changeset*.yml
-      - .github/workflows/pnpm-pages-preview.yml
+      - .github/actions/pages-preview/**
+      - .github/workflows/*-pages-preview.yml
       - .github/workflows/test-scripts.yml
   push:
     branches: [main]
     paths:
       - .github/scripts/**
       - .github/workflows/dep-changeset*.yml
-      - .github/workflows/pnpm-pages-preview.yml
+      - .github/actions/pages-preview/**
+      - .github/workflows/*-pages-preview.yml
 
 permissions:
   contents: read

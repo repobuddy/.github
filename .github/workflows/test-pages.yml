@@ -1,0 +1,73 @@
+name: test-pages
+# Runs the steps the Pages workflows share on a small fixture, with publishing off: nothing is written to gh-pages.
+# The tools are checked out at `.pages-tools` and loaded from there, as the reusable workflows do it.
+on:
+  pull_request:
+    paths:
+      - .github/actions/pages-*/**
+      - .github/scripts/pages-preview/**
+      - .github/test-fixtures/pages/**
+      - .github/workflows/*-pages-*.yml
+      - .github/workflows/test-pages.yml
+
+permissions:
+  contents: read
+
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package-manager: [pnpm, bun]
+        action: [deploy, preview]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .pages-tools
+          persist-credentials: false
+      - name: Put the fixture site at the workspace root
+        env:
+          PM: ${{ matrix.package-manager }}
+        run: |
+          cp .pages-tools/.github/test-fixtures/pages/build.mjs .
+          cp .pages-tools/.github/test-fixtures/pages/"$PM"/* .
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: matrix.package-manager == 'pnpm'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: matrix.package-manager == 'bun'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+          package-manager-cache: false
+      - uses: ./.pages-tools/.github/actions/pages-deploy
+        if: matrix.action == 'deploy'
+        with:
+          publish-dir: dist
+          build-command: ${{ matrix.package-manager }} run build
+          install-command: ${{ matrix.package-manager }} install --frozen-lockfile
+          umbrella-dir: pr-preview
+          publish: 'false'
+      - name: Check the main build
+        if: matrix.action == 'deploy'
+        run: |
+          grep -F 'href="/.github/about/"' dist/index.html
+          grep -F 'base: none' dist/about/index.html
+          test -f dist/.nojekyll
+      - uses: ./.pages-tools/.github/actions/pages-preview
+        if: matrix.action == 'preview'
+        with:
+          publish-dir: dist
+          build-command: ${{ matrix.package-manager }} run build
+          install-command: ${{ matrix.package-manager }} install --frozen-lockfile
+          base-env: SITE_BASE
+          umbrella-dir: pr-preview
+          publish: 'false'
+      - name: Check the preview build
+        if: matrix.action == 'preview'
+        env:
+          BASE: /.github/pr-preview/pr-${{ github.event.pull_request.number }}/
+        run: |
+          grep -F "href=\"${BASE}about/\"" dist/index.html
+          grep -F "base: $BASE" dist/about/index.html
+          grep -F '<meta name="robots" content="noindex">' dist/index.html
