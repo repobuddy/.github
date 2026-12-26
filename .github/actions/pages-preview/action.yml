@@ -109,6 +109,14 @@ runs:
           fi
         done < <(find "$DIR" -type f -name '*.html' -print0)
         echo "Added noindex to $count pages."
+    # On a fresh gh-pages branch the preview is the first thing written, before any deploy added the file.
+    - name: Disable Jekyll on gh-pages
+      if: inputs.publish == 'true' && github.event.action != 'closed'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        REMOTE: ${{ github.server_url }}/${{ github.repository }}.git
+      run: bash "$RUNNER_TEMP/pages-tools/.github/scripts/pages-preview/ensure-nojekyll.sh" "$REMOTE"
     # https://github.com/rossjrw/pr-preview-action/tree/v1.8.2#readme
     - if: inputs.publish == 'true'
       uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976 # v1.8.2

@@ -522,7 +522,8 @@ runs this setup.
 - [`pnpm-pages-preview.yml`](.github/workflows/pnpm-pages-preview.yml) builds a
   pull request and publishes it to `pr-preview/pr-<n>/`, with
   `<meta name="robots" content="noindex">` in every page, and comments the URL
-  on the PR. It removes the preview when the PR closes.
+  on the PR. It removes the preview when the PR closes. It also adds
+  `.nojekyll` to the root of `gh-pages` when the file is missing.
 
 A Bun repo calls [`bun-pages-deploy.yml`](.github/workflows/bun-pages-deploy.yml)
 and [`bun-pages-preview.yml`](.github/workflows/bun-pages-preview.yml) instead.
