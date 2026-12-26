@@ -50,33 +50,20 @@ jobs:
         with:
           node-version: ${{ inputs.node-version }}
           cache: pnpm
-      - run: ${{ inputs.install-command }}
-      - run: ${{ inputs.build-command }}
-        env:
-          PAGES_PREVIEW: 'false'
-      - name: Check the site was built
-        # An empty or missing publish-dir would otherwise publish an empty site and still go green.
-        env:
-          DIR: ${{ inputs.publish-dir }}
-        run: |
-          if [ ! -f "$DIR/index.html" ]; then
-            echo "::error::'$DIR/index.html' does not exist after the build; refusing to publish."
-            exit 1
-          fi
-          echo "$(find "$DIR" -type f | wc -l) files in $DIR"
-      - name: Disable Jekyll
-        # Without .nojekyll at the branch root, Pages runs Jekyll, which drops folders that start with `_`,
-        # such as Astro's `_astro/`. The deploy action keeps an existing one but does not create it.
-        run: touch "${{ inputs.publish-dir }}/.nojekyll"
-      # https://github.com/JamesIves/github-pages-deploy-action/tree/v4.9.0#configuration
-      # - clean-exclude keeps the previews while the root is cleaned. CNAME and .nojekyll are kept by default.
-      # - force: false rebases onto previews pushed meanwhile instead of force-pushing over them.
-      - uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4.9.0
+      # The shared steps and scripts of this workflow's own commit, not of the caller's repository, so a caller
+      # runs the version it pinned. A local `uses:` path alone would resolve in the caller's repository.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          branch: gh-pages
-          folder: ${{ inputs.publish-dir }}
-          clean: true
-          clean-exclude: |
-            ${{ inputs.umbrella-dir }}/
-          force: false
-          attempt-limit: 5
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .pages-tools
+          sparse-checkout: |
+            .github/actions
+            .github/scripts/pages-preview
+          persist-credentials: false
+      - uses: ./.pages-tools/.github/actions/pages-deploy
+        with:
+          publish-dir: ${{ inputs.publish-dir }}
+          build-command: ${{ inputs.build-command }}
+          install-command: ${{ inputs.install-command }}
+          umbrella-dir: ${{ inputs.umbrella-dir }}
