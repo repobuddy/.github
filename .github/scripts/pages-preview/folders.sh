@@ -7,6 +7,10 @@
 set -euo pipefail
 folder=${FOLDER:-}
 umbrella=${UMBRELLA:-}
+# The folder at the root that holds the previews: `previews` for `previews/x`, `pr-preview/` or `./previews`.
+top=${umbrella#./}
+top=${top#/}
+top=${top%%/*}
 read -r -d '' -a keep <<<"${KEEP:-}" || true
 
 fail() {
@@ -16,7 +20,7 @@ fail() {
 # One folder directly below the root. A path, `..` or a pattern could reach files the caller did not mean.
 check() {
 	[[ $2 =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || fail "$1 '$2' must be the name of one folder, such as next."
-	[ "$2" != "$umbrella" ] || fail "$1 '$2' is the folder of the previews."
+	[ "$2" != "$top" ] || fail "$1 '$2' holds the previews."
 }
 
 if [ -n "$folder" ]; then

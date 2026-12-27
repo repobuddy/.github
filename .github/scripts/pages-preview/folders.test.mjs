@@ -34,6 +34,21 @@ test('refuses a name that is not one folder, or is that of the previews', () => 
 	}
 })
 
+test('refuses the folder of the previews, however umbrella-dir is written', () => {
+	for (const [UMBRELLA, name] of [
+		['pr-preview/', 'pr-preview'],
+		['./pr-preview', 'pr-preview'],
+		['previews/x', 'previews'],
+		['/previews/x/', 'previews'],
+	]) {
+		assert.match(folders({ UMBRELLA, FOLDER: name }).stderr, /holds the previews/, UMBRELLA)
+		assert.match(folders({ UMBRELLA, KEEP: name }).stderr, /holds the previews/, UMBRELLA)
+		assert.equal(folders({ UMBRELLA, FOLDER: 'x' }).status, 0, UMBRELLA)
+		// What the deploy action gets is what it always got.
+		assert.equal(folders({ UMBRELLA }).stdout, `${UMBRELLA}/\n`)
+	}
+})
+
 test('the bases of a folder', () => {
 	const base = (env) => run('base.sh', { OWNER: 'Acme', REPO: 'Acme/repo', FOLDER: 'next', ...env })
 	assert.equal(base({}).stdout, 'folder=/repo/next/\nmain=/repo/\nowner-origin=https://acme.github.io\n')
