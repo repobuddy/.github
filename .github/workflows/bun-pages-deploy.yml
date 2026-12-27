@@ -1,4 +1,4 @@
-# The Bun counterpart of pnpm-pages-deploy.yml: publishes a bun-built site to the root of the gh-pages branch,
+# The Bun counterpart of pnpm-pages-deploy.yml: publishes a bun-built site to the gh-pages branch,
 # keeping the PR previews that bun-pages-preview.yml puts under `pr-preview/`. See "Pages with PR previews" in
 # the README.
 name: bun-pages-deploy
@@ -32,6 +32,39 @@ on:
         type: string
         required: false
         default: pr-preview
+      folder:
+        description: >-
+          The folder of gh-pages to publish into, such as `next`. Empty publishes to the root. The build then gets
+          the folder's base path in `base-env`, and nothing outside the folder is touched.
+        type: string
+        required: false
+        default: ''
+      keep-folders:
+        description: >-
+          Folders of gh-pages a deploy to the root keeps beside `umbrella-dir`, separated by spaces or lines. Name
+          every `folder` another deploy publishes into, or this deploy deletes it.
+        type: string
+        required: false
+        default: ''
+      base-env:
+        description: With `folder`, the environment variable the build reads its base path from.
+        type: string
+        required: false
+        default: SITE_BASE
+      base-path:
+        description: >-
+          With `folder`, the main site's base path, with a leading and a trailing slash. Defaults to `/<repo>/`,
+          or `/` for the `<owner>.github.io` repo. Set it for a custom domain.
+        type: string
+        required: false
+        default: ''
+      origin:
+        description: >-
+          With `folder`, the site's origin, such as `https://docs.example.com`. Defaults to the built `CNAME`, or
+          `https://<owner>.github.io`. Set it for a custom domain the build writes no `CNAME` for.
+        type: string
+        required: false
+        default: ''
 
 permissions: {}
 
@@ -40,8 +73,9 @@ jobs:
     runs-on: ubuntu-latest
     # One deploy at a time. A newer push waits instead of cancelling a deploy half-way through a push to
     # gh-pages. Previews write other folders of the branch; a push that loses the race is rebased and retried.
+    # A folder has a group of its own: only one deploy can wait in a group, so another folder's would replace it.
     concurrency:
-      group: pages-deploy
+      group: ${{ inputs.folder && format('pages-deploy-{0}', inputs.folder) || 'pages-deploy' }}
       cancel-in-progress: false
     permissions:
       # Pushes to the gh-pages branch.
@@ -76,3 +110,8 @@ jobs:
           build-command: ${{ inputs.build-command }}
           install-command: ${{ inputs.install-command }}
           umbrella-dir: ${{ inputs.umbrella-dir }}
+          folder: ${{ inputs.folder }}
+          keep-folders: ${{ inputs.keep-folders }}
+          base-env: ${{ inputs.base-env }}
+          base-path: ${{ inputs.base-path }}
+          origin: ${{ inputs.origin }}

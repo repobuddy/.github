@@ -2,7 +2,7 @@ name: pages-deploy
 # The steps pnpm-pages-deploy.yml and bun-pages-deploy.yml share: everything after the toolchain is set up.
 # Load it from a checkout of the calling workflow's own commit at `.pages-tools`, so a caller runs the version
 # it pinned. It is not meant to be used on its own.
-description: Builds a site and publishes it to the root of gh-pages, keeping the PR previews.
+description: Builds a site and publishes it to gh-pages, to the root or into a folder, keeping the PR previews.
 inputs:
   publish-dir:
     description: The directory the build writes the site to.
@@ -13,6 +13,18 @@ inputs:
     required: true
   umbrella-dir:
     required: true
+  folder:
+    description: The folder of gh-pages to publish into. Empty publishes to the root.
+    default: ''
+  keep-folders:
+    description: Folders of gh-pages a deploy to the root leaves alone, beside umbrella-dir.
+    default: ''
+  base-env:
+    default: SITE_BASE
+  base-path:
+    default: ''
+  origin:
+    default: ''
   publish:
     description: '`false` runs every step but the push to gh-pages, for this repository''s own tests.'
     default: 'true'
@@ -27,6 +39,25 @@ runs:
       run: |
         rm -rf "${RUNNER_TEMP:?}/pages-tools"
         mv "$GITHUB_WORKSPACE/.pages-tools" "$RUNNER_TEMP/pages-tools"
+    - name: Check the folders
+      id: folders
+      shell: bash
+      env:
+        FOLDER: ${{ inputs.folder }}
+        KEEP: ${{ inputs.keep-folders }}
+        UMBRELLA: ${{ inputs.umbrella-dir }}
+      run: |
+        keep=$(bash "$RUNNER_TEMP/pages-tools/.github/scripts/pages-preview/folders.sh")
+        { echo 'keep<<END-OF-KEEP'; echo "$keep"; echo END-OF-KEEP; } >> "$GITHUB_OUTPUT"
+    - id: base
+      if: inputs.folder != ''
+      shell: bash
+      env:
+        BASE_PATH: ${{ inputs.base-path }}
+        REPO: ${{ github.repository }}
+        OWNER: ${{ github.repository_owner }}
+        FOLDER: ${{ inputs.folder }}
+      run: bash "$RUNNER_TEMP/pages-tools/.github/scripts/pages-preview/base.sh" >> "$GITHUB_OUTPUT"
     - shell: bash
       env:
         INSTALL: ${{ inputs.install-command }}
@@ -35,35 +66,76 @@ runs:
       env:
         BUILD: ${{ inputs.build-command }}
         PAGES_PREVIEW: 'false'
-      run: bash -ec "$BUILD"
+        BASE_ENV: ${{ inputs.base-env }}
+        FOLDER_BASE: ${{ steps.base.outputs.folder }}
+      run: |
+        if [ -n "$FOLDER_BASE" ]; then
+          export "$BASE_ENV=$FOLDER_BASE"
+          echo "$BASE_ENV=$FOLDER_BASE"
+        fi
+        bash -ec "$BUILD"
     - name: Check the site was built
       # An empty or missing publish-dir would otherwise publish an empty site and still go green.
       shell: bash
       env:
         DIR: ${{ inputs.publish-dir }}
+        KEEP: ${{ inputs.keep-folders }}
       run: |
         if [ ! -f "$DIR/index.html" ]; then
           echo "::error::'$DIR/index.html' does not exist after the build; refusing to publish."
           exit 1
         fi
+        # The deploy would write such a folder over the one it was told to keep.
+        for name in $KEEP; do
+          if [ -e "$DIR/$name" ]; then
+            echo "::error::The build wrote '$DIR/$name', but keep-folders names '$name'; refusing to publish over it."
+            exit 1
+          fi
+        done
         echo "$(find "$DIR" -type f | wc -l) files in $DIR"
+    - name: Keep the links inside the folder
+      if: inputs.folder != ''
+      shell: bash
+      env:
+        DIR: ${{ inputs.publish-dir }}
+        FOLDER_BASE: ${{ steps.base.outputs.folder }}
+        MAIN_BASE: ${{ steps.base.outputs.main }}
+        ORIGIN: ${{ inputs.origin }}
+        OWNER_ORIGIN: ${{ steps.base.outputs.owner-origin }}
+      run: bash "$RUNNER_TEMP/pages-tools/.github/scripts/pages-preview/links.sh"
+    - name: Mark the folder noindex
+      if: inputs.folder != ''
+      shell: bash
+      env:
+        DIR: ${{ inputs.publish-dir }}
+      run: bash "$RUNNER_TEMP/pages-tools/.github/scripts/pages-preview/noindex.sh" "$DIR"
     - name: Disable Jekyll
       # Without .nojekyll at the branch root, Pages runs Jekyll, which drops folders that start with `_`,
       # such as Astro's `_astro/`. The deploy action keeps an existing one but does not create it.
+      if: inputs.folder == ''
       shell: bash
       env:
         DIR: ${{ inputs.publish-dir }}
       run: touch "$DIR/.nojekyll"
+    - name: Disable Jekyll on gh-pages
+      if: inputs.publish == 'true' && inputs.folder != ''
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        REMOTE: ${{ github.server_url }}/${{ github.repository }}.git
+      run: bash "$RUNNER_TEMP/pages-tools/.github/scripts/pages-preview/ensure-nojekyll.sh" "$REMOTE"
     # https://github.com/JamesIves/github-pages-deploy-action/tree/v4.9.0#configuration
-    # - clean-exclude keeps the previews while the root is cleaned. CNAME and .nojekyll are kept by default.
+    # - target-folder is empty for the root. Otherwise only that folder is written and cleaned.
+    # - clean-exclude keeps the previews and keep-folders while the root is cleaned. CNAME and .nojekyll are kept by
+    #   default.
     # - force: false rebases onto previews pushed meanwhile instead of force-pushing over them.
     - if: inputs.publish == 'true'
       uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4.9.0
       with:
         branch: gh-pages
         folder: ${{ inputs.publish-dir }}
+        target-folder: ${{ inputs.folder }}
         clean: true
-        clean-exclude: |
-          ${{ inputs.umbrella-dir }}/
+        clean-exclude: ${{ steps.folders.outputs.keep }}
         force: false
         attempt-limit: 5

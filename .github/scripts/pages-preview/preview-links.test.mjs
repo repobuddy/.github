@@ -84,6 +84,7 @@ describe('leaves alone', () => {
 		'text and code': '<p>href="/repo/guide/"</p><pre>&lt;a href="/repo/guide/"&gt;</pre>',
 		'a comment': '<!-- <a href="/repo/guide/"> -->',
 		'another preview': '<a href="/repo/pr-preview/pr-8/">',
+		'a tag that leads to the main site on purpose': '<a data-main-site="true" href="/repo/guide/">',
 	}
 	for (const [name, input] of Object.entries(cases)) {
 		it(name, () => {
@@ -114,6 +115,30 @@ describe('lists, without failing', () => {
 		const result = run()
 		assert.equal(read('p.html'), '<a href="/other/x/">')
 		assert.deepEqual(result.notHeld.map((f) => f.url), ['/other/x/'])
+	})
+})
+
+describe('a folder directly below the main site', () => {
+	const next = { base: '/repo/next/' }
+
+	it('moves its own links and leaves those to a preview', () => {
+		site({ 'p.html': '<a href="/repo/guide/"></a><a href="/repo/pr-preview/pr-8/"></a><a data-main-site href="/repo/"></a>' })
+		assert.deepEqual(run(next).failures, [])
+		assert.equal(
+			read('p.html'),
+			'<a href="/repo/next/guide/"></a><a href="/repo/pr-preview/pr-8/"></a><a data-main-site href="/repo/"></a>',
+		)
+	})
+
+	it('fails on a link in a script that leads to the main site', () => {
+		site({ 'a.js': 'go("/repo/guide/")' })
+		assert.deepEqual(run(next).failures.map((f) => f.url), ['/repo/guide/'])
+	})
+
+	it('of a root site', () => {
+		site({ 'p.html': '<a href="/guide/"></a><a href="/civitas/"></a>' })
+		assert.deepEqual(run({ base: '/next/', mainBase: '/' }).failures, [])
+		assert.equal(read('p.html'), '<a href="/next/guide/"></a><a href="/civitas/"></a>')
 	})
 })
 

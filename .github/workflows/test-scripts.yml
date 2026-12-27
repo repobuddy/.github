@@ -60,3 +60,4 @@ jobs:
           node-version: lts/*
       - run: node --test .github/scripts/pages-preview/preview-links.test.mjs
       - run: node --test .github/scripts/pages-preview/ensure-nojekyll.test.mjs
+      - run: node --test .github/scripts/pages-preview/folders.test.mjs
