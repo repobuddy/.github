@@ -31,6 +31,7 @@ jobs:
           printf '{"name":"fixture","private":true,"packageManager":"pnpm@%s","dependencies":{"is-number":"7.0.0"}}\n' "$PNPM" > package.json
           touch pnpm-lock.yaml
       - uses: ./.tools/.github/actions/setup-node-pnpm
+        id: setup
         with:
           node-version: ${{ matrix.node-version }}
       - run: pnpm install --no-frozen-lockfile
@@ -39,14 +40,11 @@ jobs:
         env:
           PNPM: ${{ matrix.pnpm }}
           NODE_SPEC: ${{ matrix.node-version }}
+          NATIVE: ${{ steps.setup.outputs.native }}
         run: |
           echo "node $(node --version), asked for $NODE_SPEC"
           test "$(pnpm --version)" = "$PNPM"
           # Both ways give the right version, so check which one installed it.
-          case "$(command -v pnpm)" in
-            *setup-pnpm*) used=pnpm/setup ;;
-            *) used=pnpm/action-setup ;;
-          esac
-          if [[ "$PNPM" == 10.* ]]; then want=pnpm/action-setup; else want=pnpm/setup; fi
-          echo "pnpm from $used"
-          test "$used" = "$want"
+          if [[ "$PNPM" == 10.* ]]; then want=false; else want=true; fi
+          echo "native=$NATIVE, want $want"
+          test "$NATIVE" = "$want"

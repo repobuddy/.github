@@ -8,6 +8,10 @@ inputs:
   pnpm-version:
     description: "pnpm version to install. Defaults to the packageManager field in package.json"
     required: false
+outputs:
+  native:
+    description: "'true' when `pnpm/setup` installed pnpm, 'false' when `pnpm/action-setup` did"
+    value: ${{ steps.pnpm.outputs.native }}
 runs:
   using: "composite"
   steps:
