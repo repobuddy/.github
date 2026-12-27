@@ -1,0 +1,50 @@
+name: test-setup-node-pnpm
+# Runs the composite action on a throwaway project, for both ways it installs pnpm.
+on:
+  pull_request:
+    paths:
+      - .github/actions/setup-node-pnpm/**
+      - .github/workflows/test-setup-node-pnpm.yml
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node-version: ['lts/-1', 'lts/*']
+        pnpm: ['10.34.0', '11.1.3']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .tools
+          persist-credentials: false
+      - name: Write the fixture project at the workspace root
+        shell: bash
+        env:
+          PNPM: ${{ matrix.pnpm }}
+        run: |
+          printf '{"name":"fixture","private":true,"packageManager":"pnpm@%s","dependencies":{"is-number":"7.0.0"}}\n' "$PNPM" > package.json
+          touch pnpm-lock.yaml
+      - uses: ./.tools/.github/actions/setup-node-pnpm
+        id: setup
+        with:
+          node-version: ${{ matrix.node-version }}
+      - run: pnpm install --no-frozen-lockfile
+      - name: Check the versions in use
+        shell: bash
+        env:
+          PNPM: ${{ matrix.pnpm }}
+          NODE_SPEC: ${{ matrix.node-version }}
+          NATIVE: ${{ steps.setup.outputs.native }}
+        run: |
+          echo "node $(node --version), asked for $NODE_SPEC"
+          test "$(pnpm --version)" = "$PNPM"
+          # Both ways give the right version, so check which one installed it.
+          if [[ "$PNPM" == 10.* ]]; then want=false; else want=true; fi
+          echo "native=$NATIVE, want $want"
+          test "$NATIVE" = "$want"

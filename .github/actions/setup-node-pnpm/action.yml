@@ -8,10 +8,52 @@ inputs:
   pnpm-version:
     description: "pnpm version to install. Defaults to the packageManager field in package.json"
     required: false
+outputs:
+  native:
+    description: "'true' when `pnpm/setup` installed pnpm, 'false' when `pnpm/action-setup` did"
+    value: ${{ steps.pnpm.outputs.native }}
 runs:
   using: "composite"
   steps:
+    # `pnpm/setup` is faster, above all on Windows, but installs only pnpm 11 or newer, and
+    # pnpm 11 has no Intel macOS binary. Everything else, including a version this can't
+    # read, stays on `pnpm/action-setup`.
+    - name: Choose how to install pnpm
+      id: pnpm
+      shell: bash
+      env:
+        VERSION: ${{ inputs.pnpm-version }}
+        RUNNER: ${{ runner.os }}-${{ runner.arch }}
+      run: |
+        version="$VERSION"
+        if [[ -z "$version" && -f package.json ]]; then
+          version=$(node -p '
+            const p = require("./package.json")
+            const dev = [p.devEngines?.packageManager].flat().find((m) => m?.name === "pnpm")
+            p.packageManager?.startsWith("pnpm@") ? p.packageManager.slice(5) : (dev?.version ?? "")
+          ')
+        fi
+        native=false
+        # Held in a variable: written inline, bash reads the bracket as "not `~`".
+        pattern='^[~^]?([0-9]+)'
+        if [[ "$version" =~ $pattern ]] && (( BASH_REMATCH[1] >= 11 )) && [[ "$RUNNER" != "macOS-X64" ]]; then
+          native=true
+        fi
+        echo "native=$native" >> "$GITHUB_OUTPUT"
+        echo "pnpm '$version' on $RUNNER: native=$native"
+
+    # Node stays with `actions/setup-node`: `pnpm/setup` can't resolve `lts/-1`, which the
+    # shared workflows test by default. Its version files are off so it installs no Node.
+    - uses: pnpm/setup@v3
+      if: steps.pnpm.outputs.native == 'true'
+      with:
+        version: ${{ inputs.pnpm-version }}
+        node-version-file: false
+        cache: true
+        install: false
+
     - uses: pnpm/action-setup@v6
+      if: steps.pnpm.outputs.native != 'true'
       with:
         version: ${{ inputs.pnpm-version }}
 
@@ -19,4 +61,6 @@ runs:
       uses: actions/setup-node@v7
       with:
         node-version: ${{ inputs.node-version }}
-        cache: pnpm
+        cache: ${{ steps.pnpm.outputs.native != 'true' && 'pnpm' || '' }}
+        # Left on, this would turn the cache back on beside the one `pnpm/setup` keeps.
+        package-manager-cache: false
