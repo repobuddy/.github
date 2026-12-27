@@ -30,7 +30,9 @@ runs:
           ')
         fi
         native=false
-        if [[ "$version" =~ ^[\^~]?([0-9]+) ]] && (( BASH_REMATCH[1] >= 11 )) && [[ "$RUNNER" != "macOS-X64" ]]; then
+        # Held in a variable: written inline, bash reads the bracket as "not `~`".
+        pattern='^[~^]?([0-9]+)'
+        if [[ "$version" =~ $pattern ]] && (( BASH_REMATCH[1] >= 11 )) && [[ "$RUNNER" != "macOS-X64" ]]; then
           native=true
         fi
         echo "native=$native" >> "$GITHUB_OUTPUT"
