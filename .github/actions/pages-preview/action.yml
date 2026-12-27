@@ -37,23 +37,9 @@ runs:
         BASE_PATH: ${{ inputs.base-path }}
         REPO: ${{ github.repository }}
         OWNER: ${{ github.repository_owner }}
-        UMBRELLA: ${{ inputs.umbrella-dir }}
-        PR: ${{ github.event.pull_request.number }}
+        FOLDER: ${{ inputs.umbrella-dir }}/pr-${{ github.event.pull_request.number }}
       shell: bash
-      run: |
-        owner=$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')
-        name=${REPO#*/}
-        if [ -n "$BASE_PATH" ]; then
-          base=$BASE_PATH
-        elif [ "$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')" = "$owner.github.io" ]; then
-          base=/
-        else
-          base="/$name/"
-        fi
-        case "$base" in /*/|/) ;; *) echo "::error::base-path '$base' must start and end with /"; exit 1 ;; esac
-        echo "preview=${base}${UMBRELLA}/pr-${PR}/" >> "$GITHUB_OUTPUT"
-        echo "main=$base" >> "$GITHUB_OUTPUT"
-        echo "owner-origin=https://${owner}.github.io" >> "$GITHUB_OUTPUT"
+      run: bash "$RUNNER_TEMP/pages-tools/.github/scripts/pages-preview/base.sh" >> "$GITHUB_OUTPUT"
     - if: github.event.action != 'closed'
       shell: bash
       env:
@@ -63,7 +49,7 @@ runs:
       shell: bash
       env:
         BASE_ENV: ${{ inputs.base-env }}
-        PREVIEW_BASE: ${{ steps.base.outputs.preview }}
+        PREVIEW_BASE: ${{ steps.base.outputs.folder }}
         BUILD: ${{ inputs.build-command }}
       run: |
         export "$BASE_ENV=$PREVIEW_BASE" PAGES_PREVIEW=true
@@ -84,31 +70,18 @@ runs:
       if: github.event.action != 'closed'
       env:
         DIR: ${{ inputs.publish-dir }}
-        PREVIEW_BASE: ${{ steps.base.outputs.preview }}
+        FOLDER_BASE: ${{ steps.base.outputs.folder }}
         MAIN_BASE: ${{ steps.base.outputs.main }}
         ORIGIN: ${{ inputs.origin }}
         OWNER_ORIGIN: ${{ steps.base.outputs.owner-origin }}
       shell: bash
-      run: |
-        origin=$ORIGIN
-        if [ -z "$origin" ] && [ -f "$DIR/CNAME" ]; then origin="https://$(tr -d '[:space:]' < "$DIR/CNAME")"; fi
-        node "$RUNNER_TEMP/pages-tools/.github/scripts/pages-preview/preview-links.mjs" \
-          "$DIR" "$PREVIEW_BASE" "$MAIN_BASE" "${origin:-$OWNER_ORIGIN}"
+      run: bash "$RUNNER_TEMP/pages-tools/.github/scripts/pages-preview/links.sh"
     - name: Mark the preview noindex
-      # robots.txt cannot do this: for a project site crawlers read only the domain's /robots.txt.
       if: github.event.action != 'closed'
       env:
         DIR: ${{ inputs.publish-dir }}
       shell: bash
-      run: |
-        count=0
-        while IFS= read -r -d '' file; do
-          if ! grep -qiE '<meta[^>]+name="?robots"?' "$file"; then
-            sed -i -E '0,/<head( [^>]*)?>/s##<head\1><meta name="robots" content="noindex">#' "$file"
-            count=$((count + 1))
-          fi
-        done < <(find "$DIR" -type f -name '*.html' -print0)
-        echo "Added noindex to $count pages."
+      run: bash "$RUNNER_TEMP/pages-tools/.github/scripts/pages-preview/noindex.sh" "$DIR"
     # On a fresh gh-pages branch the preview is the first thing written, before any deploy added the file.
     - name: Disable Jekyll on gh-pages
       if: inputs.publish == 'true' && github.event.action != 'closed'

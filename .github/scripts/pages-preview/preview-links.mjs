@@ -1,4 +1,5 @@
-// Keeps the links of a PR preview inside the preview. The pages-preview action runs it on the built site.
+// Keeps the links of a PR preview inside the preview. The pages-preview action runs it on the built site, and so
+// does the pages-deploy action for a site it publishes into a folder, for which `preview` below means that folder.
 //
 //   node preview-links.mjs <built-dir> <preview-base> <main-base> <origin>
 //   node preview-links.mjs apps/web/dist /repo/pr-preview/pr-7/ /repo/ https://owner.github.io
@@ -8,6 +9,8 @@
 // It then reads the files again and fails when a link still leads to the main site although the preview holds
 // its target. A link whose target the build does not hold (already broken, or another site on the same host)
 // is left as written and listed. Relative links are never rewritten.
+//
+// A tag with the attribute `data-main-site` leads to the main site on purpose. It is left alone and not checked.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -46,6 +49,7 @@ function scan(path, content, visit) {
 	const css = (text) => text.replace(CSS_URL, (_, head, url) => head + visit(url, 'css'))
 	const script = (text) => text.replace(STRING, (_, quote, url) => quote + visit(url, 'script') + quote)
 	const tag = (text) => {
+		if (/\sdata-main-site(?=[\s=/>])/i.test(text)) return text
 		const name = text.match(/^<([^\s/>]+)/)[1].toLowerCase()
 		const meta = name === 'meta'
 		const social = meta && /\b(?:property|name)\s*=\s*["']?(?:og:url|og:image|twitter:image)\b/i.test(text)
@@ -101,8 +105,9 @@ const filesOf = (dir) =>
  */
 export function previewLinks({ dir, base, mainBase, origin }) {
 	origin = origin.replace(/\/$/, '')
-	// `pr-preview/`, so links to other previews are left alone.
-	const previews = mainBase + base.slice(mainBase.length).replace(/[^/]+\/$/, '')
+	// `pr-preview/`, so links to other previews are left alone. A folder directly below the main site has none.
+	const umbrella = base.slice(mainBase.length).replace(/[^/]+\/$/, '')
+	const isPreview = (path) => umbrella !== '' && path.startsWith(mainBase + umbrella)
 
 	// Whether the preview serves `rest`, a path below its base. Pages serves `a.html` as `a`.
 	const held = (rest) => {
@@ -128,7 +133,7 @@ export function previewLinks({ dir, base, mainBase, origin }) {
 			const rest = path.slice(base.length)
 			return mainBase === '/' && where === 'a' && !held(rest) ? head + mainBase + rest : url
 		}
-		if (path.startsWith(previews) || !(path.startsWith(mainBase) || isMainBase(path.split(/[?#]/)[0]))) return url
+		if (isPreview(path) || !(path.startsWith(mainBase) || isMainBase(path.split(/[?#]/)[0]))) return url
 		const rest = belowMain(path)
 		return held(rest) ? head + base + rest : url
 	}
@@ -154,7 +159,7 @@ export function previewLinks({ dir, base, mainBase, origin }) {
 		const found = { url, from }
 		if (path.startsWith(base)) {
 			if (!held(path.slice(base.length)) && where !== 'script') notHeld.push(found)
-		} else if (path.startsWith(previews)) return
+		} else if (isPreview(path)) return
 		else if ((path.startsWith(mainBase) || isMainBase(path)) && held(belowMain(path))) failures.push(found)
 		else if (where !== 'script') notHeld.push(found)
 	}

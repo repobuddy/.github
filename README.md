@@ -518,7 +518,8 @@ runs this setup.
 - [`pnpm-pages-deploy.yml`](.github/workflows/pnpm-pages-deploy.yml) builds the
   default branch and publishes it to the root of `gh-pages`. It keeps
   `pr-preview/`, `CNAME` and `.nojekyll`, and adds `.nojekyll` so that Pages
-  serves folders whose names start with `_`.
+  serves folders whose names start with `_`. It can also publish into a folder;
+  see [A second site in a folder](#a-second-site-in-a-folder).
 - [`pnpm-pages-preview.yml`](.github/workflows/pnpm-pages-preview.yml) builds a
   pull request and publishes it to `pr-preview/pr-<n>/`, with
   `<meta name="robots" content="noindex">` in every page, and comments the URL
@@ -617,6 +618,40 @@ The steps after the toolchain set-up live in the
 Each workflow loads them from its own commit, so a caller runs the version it
 pinned.
 
+#### A second site in a folder
+
+A repo can publish a further version of its site beside the main one, such as
+the default branch at `/<repo>/next/` and the released version at `/<repo>/`.
+Call the deploy workflow once for each:
+
+```yaml
+jobs:
+  root:
+    uses: repobuddy/.github/.github/workflows/pnpm-pages-deploy.yml@v2
+    permissions:
+      contents: write # push to gh-pages
+    with:
+      publish-dir: apps/web/dist
+      keep-folders: next
+  next:
+    uses: repobuddy/.github/.github/workflows/pnpm-pages-deploy.yml@v2
+    permissions:
+      contents: write # push to gh-pages
+    with:
+      publish-dir: apps/web/dist
+      folder: next
+```
+
+With `folder`, the build gets the base path `/<repo>/next/` in the variable
+named by `base-env`, as a preview does, but `PAGES_PREVIEW=false`. Its links are
+moved and checked as [in a preview](#links-in-a-preview), every page gets
+`noindex`, and nothing outside the folder is touched. The exception is
+`.nojekyll` at the root, which is added when it is missing.
+
+A deploy to the root deletes each folder that `keep-folders` does not name, so
+every workflow that publishes the root must name it, on every branch it runs on.
+The run fails when the build itself writes a folder of that name.
+
 #### Links in a preview
 
 A site generator applies the base to its own assets, but often not to links
@@ -630,6 +665,9 @@ The run then fails if a link, asset, redirect or search result still leads to
 the main site although the preview holds its target, such as one in a script.
 A link whose target the build does not hold (already broken, or another site on
 the same host) does not fail the run. The log lists it.
+
+A link that should lead to the main site, such as one in a banner, carries the
+attribute `data-main-site`. It is neither moved nor checked.
 
 #### What a site still does itself
 
@@ -659,6 +697,14 @@ Inputs of `pnpm-pages-preview.yml` only:
 | `base-env` | `SITE_BASE` | The variable the build reads its base path from. |
 | `base-path` | `/<repo>/` | The main site's base path. `/` for the `<owner>.github.io` repo. Set it for a custom domain. |
 | `origin` | built `CNAME`, or `https://<owner>.github.io` | The site's origin, by which full URLs of the site itself are recognized. |
+
+Inputs of `pnpm-pages-deploy.yml` only. `base-env`, `base-path` and `origin` are
+as above, and apply only with `folder`:
+
+| Input | Default | Effect |
+| --- | --- | --- |
+| `folder` | empty | The folder of `gh-pages` to publish into, directly below the root. Empty publishes to the root. |
+| `keep-folders` | empty | Folders a deploy to the root keeps beside `umbrella-dir`, separated by spaces or lines. |
 
 The main deploy and the previews push to the same branch. Each push that loses
 the race is rebased and retried, so the two workflows need no shared

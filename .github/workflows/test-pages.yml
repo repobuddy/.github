@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         package-manager: [pnpm, bun]
-        action: [deploy, preview]
+        action: [deploy, folder, preview]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,6 +47,7 @@ jobs:
           build-command: ${{ matrix.package-manager }} run build
           install-command: ${{ matrix.package-manager }} install --frozen-lockfile
           umbrella-dir: pr-preview
+          keep-folders: next
           publish: 'false'
       - name: Check the main build
         if: matrix.action == 'deploy'
@@ -54,6 +55,22 @@ jobs:
           grep -F 'href="/.github/about/"' dist/index.html
           grep -F 'base: none' dist/about/index.html
           test -f dist/.nojekyll
+          ! grep -F noindex dist/index.html
+      - uses: ./.pages-tools/.github/actions/pages-deploy
+        if: matrix.action == 'folder'
+        with:
+          publish-dir: dist
+          build-command: ${{ matrix.package-manager }} run build
+          install-command: ${{ matrix.package-manager }} install --frozen-lockfile
+          umbrella-dir: pr-preview
+          folder: next
+          publish: 'false'
+      - name: Check the build for a folder
+        if: matrix.action == 'folder'
+        run: |
+          grep -F 'href="/.github/next/about/"' dist/index.html
+          grep -F 'base: /.github/next/' dist/about/index.html
+          grep -F '<meta name="robots" content="noindex">' dist/index.html
       - uses: ./.pages-tools/.github/actions/pages-preview
         if: matrix.action == 'preview'
         with:
