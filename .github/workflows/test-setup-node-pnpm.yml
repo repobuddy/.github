@@ -34,6 +34,8 @@ jobs:
         id: setup
         with:
           node-version: ${{ matrix.node-version }}
+          # One Node leg asks to save everywhere, so both answers are checked on a pull request.
+          save-cache-on-every-branch: ${{ matrix.node-version == 'lts/*' }}
       - run: pnpm install --no-frozen-lockfile
       - name: Check the versions in use
         shell: bash
@@ -41,6 +43,7 @@ jobs:
           PNPM: ${{ matrix.pnpm }}
           NODE_SPEC: ${{ matrix.node-version }}
           NATIVE: ${{ steps.setup.outputs.native }}
+          SAVE: ${{ steps.setup.outputs.save-cache }}
         run: |
           echo "node $(node --version), asked for $NODE_SPEC"
           test "$(pnpm --version)" = "$PNPM"
@@ -48,3 +51,6 @@ jobs:
           if [[ "$PNPM" == 10.* ]]; then want=false; else want=true; fi
           echo "native=$NATIVE, want $want"
           test "$NATIVE" = "$want"
+          if [[ "$NODE_SPEC" == 'lts/*' ]]; then want_save=true; else want_save=false; fi
+          echo "save-cache=$SAVE, want $want_save"
+          test "$SAVE" = "$want_save"

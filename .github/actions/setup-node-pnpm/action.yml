@@ -8,7 +8,14 @@ inputs:
   pnpm-version:
     description: "pnpm version to install. Defaults to the packageManager field in package.json"
     required: false
+  save-cache-on-every-branch:
+    description: "Save the pnpm store from any branch, not only the default one. For a repo that never runs this on its default branch. pnpm 11+ only."
+    required: false
+    default: "false"
 outputs:
+  save-cache:
+    description: "'true' when this run may save the store that `pnpm/setup` keeps"
+    value: ${{ steps.pnpm.outputs.save-cache }}
   native:
     description: "'true' when `pnpm/setup` installed pnpm, 'false' when `pnpm/action-setup` did"
     value: ${{ steps.pnpm.outputs.native }}
@@ -24,6 +31,10 @@ runs:
       env:
         VERSION: ${{ inputs.pnpm-version }}
         RUNNER: ${{ runner.os }}-${{ runner.arch }}
+        EVERY_BRANCH: ${{ inputs.save-cache-on-every-branch }}
+        REF: ${{ github.ref }}
+        # Not every event carries the repository, so fall back to `main`.
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
       run: |
         version="$VERSION"
         if [[ -z "$version" && -f package.json ]]; then
@@ -40,6 +51,14 @@ runs:
           native=true
         fi
         echo "native=$native" >> "$GITHUB_OUTPUT"
+        # A cache saved by a pull request serves only that pull request, yet counts against
+        # the repository's limit and can push out the default branch's, which all of them read.
+        save=false
+        if [[ "$EVERY_BRANCH" == "true" || "$REF" == "refs/heads/$DEFAULT_BRANCH" ]]; then
+          save=true
+        fi
+        echo "save-cache=$save" >> "$GITHUB_OUTPUT"
+        echo "save-cache=$save on $REF"
         echo "pnpm '$version' on $RUNNER: native=$native"
 
     # Node stays with `actions/setup-node`: `pnpm/setup` can't resolve `lts/-1`, which the
@@ -50,6 +69,7 @@ runs:
         version: ${{ inputs.pnpm-version }}
         node-version-file: false
         cache: true
+        save-cache: ${{ steps.pnpm.outputs.save-cache }}
         install: false
 
     - uses: pnpm/action-setup@v6
