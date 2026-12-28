@@ -47,6 +47,13 @@ on:
         type: boolean
         required: false
         default: false
+      # The pnpm store is saved on the default branch only, and other branches restore it.
+      # Turn this on in a repo that never runs verify on its default branch, or does so on
+      # fewer operating systems than its pull requests use.
+      save-cache-on-every-branch:
+        type: boolean
+        required: false
+        default: false
 jobs:
   verify:
     runs-on: ${{ matrix.os }}
@@ -64,6 +71,7 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           pnpm-version: ${{ inputs.pnpm-version }}
+          save-cache-on-every-branch: ${{ inputs.save-cache-on-every-branch }}
 
       # Only Linux runners need a virtual display, and only when there are browsers to
       # drive. This previously ran unconditionally, before checkout, on all three OSes —

@@ -14,6 +14,16 @@ References:
 
 ## Versioning
 
+### The pnpm store cache
+
+With pnpm 11 or newer, `pnpm-verify.yml` and `setup-node-pnpm` save the store only on the default
+branch. Pull requests and the merge queue restore it and download what differs. GitHub lets a pull
+request's cache serve only that pull request, yet counts it against the repository's limit.
+
+Set `save-cache-on-every-branch: true` in a repo that never runs verify on its default branch, or
+runs it there on fewer operating systems than its pull requests use. Otherwise those jobs find no
+cache. With pnpm 10 or older, the store is saved on every branch as before.
+
 ### Which ref to pin
 
 **Pin a tag, never `@main`.** Pin `@v2`. It is the line for `@changesets/cli`
