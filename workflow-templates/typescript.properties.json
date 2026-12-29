@@ -1,6 +1,6 @@
 {
-  "name": "TypeScript project workflow",
-  "description": "TypeScript standard workflow using yarn, and semantic release",
-  "categories": ["TypeScript", "Semantic Release"],
-  "filePatterns": ["package.json"]
+  "name": "TypeScript pull-request workflow",
+  "description": "PR and merge-queue checks via repobuddy/.github pnpm-verify, with cancel-in-progress on pull_request only",
+  "categories": ["TypeScript", "Continuous integration"],
+  "filePatterns": ["package.json", "tsconfig.json"]
 }
