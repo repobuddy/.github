@@ -63,7 +63,11 @@ jobs:
     runs-on: ubuntu-latest
     # Per PR, so the preview and its comment cannot get out of sync. Previews and the main deploy write
     # different folders of gh-pages; a push that loses the race is rebased and retried.
-    concurrency: pages-preview-${{ github.event.pull_request.number }}
+    # Cancel superseded builds on synchronize/opened/reopened. On `closed`, do not cancel — wait for
+    # an in-flight build, then remove the preview, so cleanup is never skipped.
+    concurrency:
+      group: pages-preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: ${{ github.event.action != 'closed' }}
     permissions:
       # Pushes the preview to gh-pages.
       contents: write

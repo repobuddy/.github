@@ -39,6 +39,15 @@ on:
         required: false
         default: false
 
+# Cancel a superseded pull_request run for the same PR. The group uses a hardcoded
+# `bun-verify-` prefix because inside a reusable workflow `github.workflow` is the
+# *caller's* name — sharing that value with a caller's own concurrency group deadlocks.
+# Non-PR events (merge_group, push, schedule, …) get a unique group per run_id and never
+# cancel, so the merge queue and default-branch runs are untouched.
+concurrency:
+  group: bun-verify-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     runs-on: ${{ matrix.os }}

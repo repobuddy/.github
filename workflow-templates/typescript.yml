@@ -1,21 +1,20 @@
-name: typescript
+# Org starter for a TypeScript / Node library. Pin the shared verify workflow at
+# `@v2` (moving tag). Callers that already set their own concurrency keep it —
+# the reusable uses a distinct `pnpm-verify-` group so the two never deadlock.
+name: pull-request
 on:
-  push:
-    branches:
-      - $default-branch
   pull_request:
     types: [opened, synchronize]
+  # Same checks on the merge-queue temporary branch. Inert when the repo has no queue.
+  merge_group:
+
+# Cancel superseded PR runs only. merge_group (and any other non-PR event) gets a
+# unique group via run_id, so queue and default-branch runs are never cancelled.
+concurrency:
+  group: pull-request-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  build:
-    uses: syncbuddy/.github/.github/workflows/typescript-build.yml@main
-    secrets:
-      codacy-token: ${{ secrets.CODACY_PROJECT_TOKEN }}
-  test:
-    uses: syncbuddy/.github/.github/workflows/typescript-test.yml@main
-    needs: build
-  release:
-    if: github.ref == 'refs/heads/main'
-    uses: syncbuddy/.github/.github/workflows/npm-release.yml@main
-    needs: test
-    secrets:
-      npm-token: ${{ secrets.NPM_TOKEN }}
+  # Job id `code` makes the required context `code / all-checks`.
+  code:
+    uses: repobuddy/.github/.github/workflows/pnpm-verify.yml@v2
