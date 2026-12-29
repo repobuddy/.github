@@ -3,6 +3,14 @@ name: "CodeQL"
 on:
   workflow_call:
 
+# Cancel a superseded pull_request run for the same PR. Hardcoded `codeql-` prefix so
+# this group never collides with a caller's `${{ github.workflow }}-…` group (inside a
+# reusable workflow `github.workflow` is the caller's name, and sharing it deadlocks).
+# Non-PR events get a unique group per run_id and never cancel.
+concurrency:
+  group: codeql-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   analyze:
     name: Analyze

@@ -13,6 +13,13 @@ on:
       pnpm-version:
         type: string
         required: false
+
+# Same PR-only cancel rule as pnpm-verify.yml. Hardcoded prefix avoids a concurrency
+# deadlock with callers that also set a group from github.workflow.
+concurrency:
+  group: pnpm-verify-turbo-canary-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     runs-on: ${{ matrix.os }}
