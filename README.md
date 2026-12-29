@@ -351,6 +351,7 @@ reports one `all-checks` result. A failing leg does not cancel the others
 | `node-version` | `["lts/-1", "lts/*"]` | The Node.js matrix, as JSON. |
 | `pnpm-version` | from `packageManager` | pnpm for every leg. |
 | `command` | `verify` | The package script to run. |
+| `browser-command` | none | A package script that runs the browser tests in a separate Ubuntu job. |
 | `skip-playwright` | `false` | Skip the Playwright install and the Linux virtual display. |
 | `skip-codecov` | `false` | Skip the coverage upload. |
 | `codecov-node-version` | `lts/*` | The Node leg, on `ubuntu-latest`, that uploads coverage. |
@@ -359,6 +360,25 @@ reports one `all-checks` result. A failing leg does not cancel the others
 When a leg fails, its snapshot and visual-test diffs (`**/__snapshots__/linux`,
 `**/__vis__/**/__diffs__`, `**/__vis__/**/__results__`) are uploaded as an
 artifact named `snapshots-<os>-<job index>`.
+
+### Browser tests on Ubuntu only
+
+Browser tests that do not depend on the operating system need not run on every
+leg. Move them into a script of their own, leave them out of `command`, and name
+the script in `browser-command`:
+
+```yaml
+jobs:
+  code:
+    uses: repobuddy/.github/.github/workflows/pnpm-verify.yml@v2
+    with:
+      command: verify:node
+      browser-command: verify:browser
+```
+
+The script runs once, on `ubuntu-latest` with Node `lts/*`, and `all-checks`
+requires it to pass. The matrix legs install no browser. The job uploads
+coverage and, on failure, a `snapshots-browser` artifact.
 
 ## Dependency-update changesets
 
