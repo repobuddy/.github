@@ -47,6 +47,14 @@ on:
         type: boolean
         required: false
         default: false
+      # A package script that runs the browser tests, `pnpm <browser-command>`. When set,
+      # it runs once, in its own job on Ubuntu with Node `lts/*`, and the matrix legs get
+      # no browser or virtual display, so `command` must not run browser tests. Use it
+      # when those tests do not depend on the operating system.
+      browser-command:
+        type: string
+        required: false
+        default: ''
       # The pnpm store is saved on the default branch only, and other branches restore it.
       # Turn this on in a repo that never runs verify on its default branch, or does so on
       # fewer operating systems than its pull requests use.
@@ -78,7 +86,7 @@ jobs:
       # `Xvfb` does not exist on the macOS or Windows images, so those legs were doing
       # nothing useful (they stayed green because the trailing `&` backgrounds it).
       - name: Start X Virtual Frame Buffer
-        if: runner.os == 'Linux' && inputs.skip-playwright == false
+        if: runner.os == 'Linux' && inputs.skip-playwright == false && inputs.browser-command == ''
         run: echo "DISPLAY=:99.0" >> $GITHUB_ENV && Xvfb :99 -screen 0 1920x1080x24 > /dev/null 2>&1 &
 
       - name: Install Dependencies
@@ -102,7 +110,7 @@ jobs:
       # that version rather than on the lockfile hash, and skips gracefully when the
       # repo has no playwright at all. bun-verify.yml has always been shaped this way.
       - name: Install playwright browsers
-        if: inputs.skip-playwright == false
+        if: inputs.skip-playwright == false && inputs.browser-command == ''
         uses: repobuddy/.github/.github/actions/setup-playwright@v2
 
       - name: Verify
@@ -147,13 +155,60 @@ jobs:
         with:
           flags: ${{ inputs.codecov-flags }}
 
+  browser:
+    if: inputs.browser-command != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: repobuddy/.github/.github/actions/setup-node-pnpm@v2
+        with:
+          node-version: lts/*
+          pnpm-version: ${{ inputs.pnpm-version }}
+          save-cache-on-every-branch: ${{ inputs.save-cache-on-every-branch }}
+
+      - name: Start X Virtual Frame Buffer
+        if: inputs.skip-playwright == false
+        run: echo "DISPLAY=:99.0" >> $GITHUB_ENV && Xvfb :99 -screen 0 1920x1080x24 > /dev/null 2>&1 &
+
+      - name: Install Dependencies
+        run: pnpm install
+
+      - name: Install playwright browsers
+        if: inputs.skip-playwright == false
+        uses: repobuddy/.github/.github/actions/setup-playwright@v2
+
+      - name: Verify in the browser
+        run: pnpm ${{ inputs.browser-command }}
+
+      - name: Archive snapshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: snapshots-browser
+          path: |
+            **/__snapshots__/linux
+            **/__vis__/**/__diffs__
+            **/__vis__/**/__results__
+
+      # Coverage from the browser tests exists only here, so this job uploads it too.
+      - name: codecov
+        if: inputs.skip-codecov == false
+        uses: codecov/codecov-action@v7
+        continue-on-error: true
+        with:
+          flags: ${{ inputs.codecov-flags }}
+
   all-checks:
-    needs: [verify]
+    needs: [verify, browser]
     runs-on: ubuntu-latest
     if: always()
     steps:
       - name: All checks passed
         run: |
           if [[ "${{ needs.verify.result }}" != "success" ]]; then
+            exit 1
+          fi
+          # Skipped when the caller sets no `browser-command`.
+          if [[ "${{ needs.browser.result }}" != "success" && "${{ needs.browser.result }}" != "skipped" ]]; then
             exit 1
           fi
