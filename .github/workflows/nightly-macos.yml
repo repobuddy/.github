@@ -1,0 +1,113 @@
+name: nightly-macos
+
+# Runs a package script on macOS away from pull requests, merge queues, and releases, where
+# a Mac that GitHub does not have free blocks nobody.
+#
+# Call it from a workflow that runs on a schedule and by hand:
+#
+#   on:
+#     schedule:
+#       - cron: '23 9 * * *'
+#     workflow_dispatch:
+#   jobs:
+#     nightly:
+#       uses: repobuddy/.github/.github/workflows/nightly-macos.yml@v2
+#       permissions:
+#         actions: read
+#         contents: read
+#         issues: write
+#
+# A scheduled run does nothing when this commit already passed. When no Mac is free, the
+# next night tries again. When a test fails, it opens an issue, or comments on the open one.
+
+on:
+  workflow_call:
+    inputs:
+      # The package script to run, `pnpm <command>`.
+      command:
+        type: string
+        required: false
+        default: 'verify'
+      node-version:
+        type: string
+        required: false
+        default: '["lts/*"]'
+      pnpm-version:
+        type: string
+        required: false
+      skip-playwright:
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  due:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      due: ${{ steps.passed.outputs.due }}
+    steps:
+      - id: passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          # `owner/repo/.github/workflows/<file>@<ref>`, of the caller.
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Whoever starts it by hand wants it to run.
+          if [ "$EVENT" != schedule ]; then echo due=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          file=${WORKFLOW_REF%%@*}
+          file=${file##*/}
+          passed=$(gh api -X GET "repos/$REPO/actions/workflows/$file/runs" \
+            -f branch="$BRANCH" -f status=success -f head_sha="$COMMIT" --jq .total_count)
+          echo "passed on this commit: $passed"
+          if [ "$passed" = 0 ]; then echo due=true; else echo due=false; fi >> "$GITHUB_OUTPUT"
+
+  code:
+    needs: due
+    if: needs.due.outputs.due == 'true'
+    # A local path resolves to this repository, at the ref the caller pinned.
+    uses: ./.github/workflows/pnpm-verify.yml
+    permissions:
+      contents: read
+    with:
+      os: '["macos-latest"]'
+      command: ${{ inputs.command }}
+      node-version: ${{ inputs.node-version }}
+      pnpm-version: ${{ inputs.pnpm-version }}
+      skip-playwright: ${{ inputs.skip-playwright }}
+      skip-codecov: true
+
+  report:
+    needs: code
+    if: >-
+      always() && needs.code.result != 'success' && needs.code.result != 'skipped'
+      && (github.event_name == 'schedule' || github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+          LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT: ${{ github.sha }}
+          TITLE: The nightly tests fail on macOS
+        run: |
+          set -euo pipefail
+          # A job that got no Mac has no steps. One that hangs until GitHub ends it has steps,
+          # and the conclusion `cancelled`. `(macos-` matches the matrix legs only, so the
+          # name the caller gives its job does not matter.
+          failed=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/jobs" \
+            --jq '.jobs[] | select((.name | contains("(macos-")) and .conclusion != "success" and (.steps | length) > 0) | .id' | wc -l)
+          if [ "$failed" -eq 0 ]; then echo 'No Mac was free. The next night tries again.'; exit 0; fi
+          body="The tests failed, or did not end, on macOS at $COMMIT: $LINK"
+          open=$(gh issue list --state open --limit 200 --json number,title --jq "[.[] | select(.title == \"$TITLE\") | .number][0] // empty")
+          if [ -n "$open" ]; then gh issue comment "$open" --body "$body"; else gh issue create --title "$TITLE" --body "$body"; fi
