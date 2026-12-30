@@ -24,6 +24,12 @@ Set `save-cache-on-every-branch: true` in a repo that never runs verify on its d
 runs it there on fewer operating systems than its pull requests use. Otherwise those jobs find no
 cache. With pnpm 10 or older, the store is saved on every branch as before.
 
+### macOS runs nightly
+
+macOS runners are often unavailable, so a repo that needs macOS tests them with
+`nightly-macos.yml`, not on pull requests. The header of the workflow shows the caller. The
+script it runs is `verify`; name another with `command`.
+
 ### Which ref to pin
 
 **Pin a tag, never `@main`.** Pin `@v2`. It is the line for `@changesets/cli`
